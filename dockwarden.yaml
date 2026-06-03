@@ -1,0 +1,7 @@
+project: myapp
+image-tag: latest
+dockerfile: Dockerfile
+compose-file: docker-compose.yml
+dry-run: false
+force: false
+verbose: false
