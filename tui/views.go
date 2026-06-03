@@ -16,15 +16,11 @@ func (m model) header() string {
 	)
 }
 
-func (m model) footer() string {
-	return footerStyle("↑↓ navigate • enter select • esc back • q quit")
+func (m model) wrap(content string) string {
+	return appStyle("\n" + content + "\n")
 }
 
-func (m model) border(content string) string {
-	return appStyle(content)
-}
-
-func (m model) menuView() string {
+func (m model) homeView() string {
 	var b strings.Builder
 
 	b.WriteString(m.header())
@@ -34,23 +30,26 @@ func (m model) menuView() string {
 
 	for i, choice := range m.choices {
 		if i == m.cursor {
-			rendered := selectedMenuItemStyle(fmt.Sprintf("  %s", choice))
-			b.WriteString("  " + rendered)
+			b.WriteString("  " + selectedMenuItemStyle(choice))
 		} else {
-			rendered := menuItemStyle(fmt.Sprintf("  %s", choice))
-			b.WriteString(rendered)
+			b.WriteString("  " + menuItemStyle(choice))
 		}
 		b.WriteString("\n\n")
 	}
 
 	b.WriteString(separator)
-	b.WriteString("\n\n")
-	b.WriteString(m.footer())
+	b.WriteString("\n")
+	b.WriteString(footerStyle("  ↑/k up  ↓/j down  enter select  q quit"))
 
-	return m.border(b.String())
+	return m.wrap(b.String())
 }
 
-func (m model) inputView(prompt string) string {
+func (m model) inputView() string {
+	field, ok := m.currentInputField()
+	if !ok {
+		return m.homeView()
+	}
+
 	var b strings.Builder
 
 	b.WriteString(m.header())
@@ -59,23 +58,23 @@ func (m model) inputView(prompt string) string {
 	b.WriteString("\n\n")
 
 	b.WriteString(promptStyle("? "))
-	b.WriteString(helpStyle(prompt))
+	b.WriteString(helpStyle(field.Prompt))
 	b.WriteString("\n\n")
 
-	input := string(m.textInput)
-	cursor := blinkingCursor("█")
+	input := string(m.textBuffer)
+	cursor := cursorStyle("█")
 	if input == "" {
-		b.WriteString(inputPlaceholderStyle("  type here...") + " " + cursor)
+		b.WriteString(placeholderStyle("  type here...") + " " + cursor)
 	} else {
-		b.WriteString("  " + inputTextStyle(input) + " " + cursor)
+		b.WriteString(inputTextStyle("  " + input + " " + cursor))
 	}
 
 	b.WriteString("\n\n")
 	b.WriteString(separator)
-	b.WriteString("\n\n")
-	b.WriteString(footerStyle("enter confirm • esc back • q quit"))
+	b.WriteString("\n")
+	b.WriteString(footerStyle("  enter confirm  esc back  q quit"))
 
-	return m.border(b.String())
+	return m.wrap(b.String())
 }
 
 func (m model) confirmView() string {
@@ -86,38 +85,38 @@ func (m model) confirmView() string {
 	b.WriteString(separator)
 	b.WriteString("\n\n")
 
-	b.WriteString(warnStyle("⚠  DESTRUCTIVE ACTION"))
+	b.WriteString(warnStyle("  ⚠  DESTRUCTIVE ACTION"))
 	b.WriteString("\n\n")
-	b.WriteString(outputStyle(
-		fmt.Sprintf("This will remove ALL Docker resources for\nproject '%s':",
-			m.projectName),
-	))
+	b.WriteString(outputStyle(fmt.Sprintf(
+		"This will remove ALL Docker resources for project '%s':",
+		m.inputs["project"],
+	)))
 	b.WriteString("\n  ")
-	b.WriteString(outputStyle("• containers"))
+	b.WriteString(dotStyle("• containers"))
 	b.WriteString("\n  ")
-	b.WriteString(outputStyle("• images"))
+	b.WriteString(dotStyle("• images"))
 	b.WriteString("\n  ")
-	b.WriteString(outputStyle("• volumes"))
+	b.WriteString(dotStyle("• volumes"))
 	b.WriteString("\n\n")
 
-	dryRunLabel := "○"
+	dryLabel := "○"
 	if m.dryRun {
-		dryRunLabel = "●"
+		dryLabel = "●"
 	}
-	b.WriteString(outputStyle(fmt.Sprintf("  %s Dry-run (no actual changes)", dryRunLabel)))
+	b.WriteString(outputStyle(fmt.Sprintf("  %s Dry-run (simulate only, no changes)", dryLabel)))
 	b.WriteString("\n\n")
 
-	b.WriteString("  " + selectedMenuItemStyle("  Yes, clean everything  "))
+	b.WriteString("  " + confirmYesStyle("  Yes, clean everything  "))
 	b.WriteString("\n\n")
 
 	b.WriteString(separator)
-	b.WriteString("\n\n")
-	b.WriteString(footerStyle("y confirm • n/esc cancel • d toggle dry-run"))
+	b.WriteString("\n")
+	b.WriteString(footerStyle("  y confirm  n/esc cancel  d toggle dry-run"))
 
-	return m.border(b.String())
+	return m.wrap(b.String())
 }
 
-func (m model) runningView() string {
+func (m model) loadingView() string {
 	var b strings.Builder
 
 	b.WriteString(m.header())
@@ -125,42 +124,42 @@ func (m model) runningView() string {
 	b.WriteString(separator)
 	b.WriteString("\n\n")
 
-	spinnerFrame := ""
+	frame := ""
 	if m.spinnerIdx < len(spinnerFrames) {
-		spinnerFrame = spinnerFrames[m.spinnerIdx]
+		frame = spinnerFrames[m.spinnerIdx]
 	}
 
-	actionLabel := ""
+	label := ""
 	switch m.action {
 	case actionBuild:
-		actionLabel = "Building Docker image..."
+		label = "Building Docker image..."
 	case actionCompose:
-		actionLabel = "Starting Docker Compose..."
+		label = "Starting Docker Compose..."
 	case actionClean:
-		actionLabel = "Cleaning project resources..."
+		label = "Cleaning project resources..."
 	case actionList:
-		actionLabel = "Listing containers..."
+		label = "Listing containers..."
 	case actionLogs:
-		actionLabel = "Fetching container logs..."
+		label = "Fetching container logs..."
 	}
 
-	b.WriteString(spinnerStyle.Render(fmt.Sprintf("  %s %s", spinnerFrame, actionLabel)))
+	b.WriteString(spinnerStyle(fmt.Sprintf("  %s %s", frame, label)))
 	b.WriteString("\n")
-	if m.projectName != "" {
-		b.WriteString(helpStyle(fmt.Sprintf("    project: %s", m.projectName)))
+	if p := m.inputs["project"]; p != "" {
+		b.WriteString(infoStyle(fmt.Sprintf("    project: %s", p)))
 		b.WriteString("\n")
 	}
 	if m.dryRun {
 		b.WriteString("\n")
-		b.WriteString(warnStyle("    [DRY-RUN] No changes will be made"))
+		b.WriteString(warnStyle("    [DRY-RUN] No actual changes will be made"))
 	}
 
 	b.WriteString("\n\n")
 	b.WriteString(separator)
-	b.WriteString("\n\n")
-	b.WriteString(footerStyle("processing..."))
+	b.WriteString("\n")
+	b.WriteString(footerStyle("  processing..."))
 
-	return m.border(b.String())
+	return m.wrap(b.String())
 }
 
 func (m model) resultView() string {
@@ -176,11 +175,11 @@ func (m model) resultView() string {
 		b.WriteString("\n\n")
 		b.WriteString(outputStyle(m.err.Error()))
 	} else if m.action == actionList || m.action == actionLogs {
-		label := "Running Containers"
+		heading := "Running Containers"
 		if m.action == actionLogs {
-			label = "Container Logs"
+			heading = "Container Logs"
 		}
-		b.WriteString(infoStyle(fmt.Sprintf("  %s", label)))
+		b.WriteString(infoStyle(fmt.Sprintf("  %s", heading)))
 		b.WriteString("\n\n")
 		lines := strings.Split(strings.TrimSpace(m.output), "\n")
 		for _, line := range lines {
@@ -195,28 +194,8 @@ func (m model) resultView() string {
 
 	b.WriteString("\n\n")
 	b.WriteString(separator)
-	b.WriteString("\n\n")
-	b.WriteString(footerStyle("enter back to menu • q quit"))
+	b.WriteString("\n")
+	b.WriteString(footerStyle("  enter/esc back to menu  q quit"))
 
-	return m.border(b.String())
-}
-
-func (m model) errorView() string {
-	var b strings.Builder
-
-	b.WriteString(m.header())
-	b.WriteString("\n\n")
-	b.WriteString(separator)
-	b.WriteString("\n\n")
-
-	b.WriteString(errorStyle("  ✗ Error"))
-	b.WriteString("\n\n")
-	b.WriteString(outputStyle(m.err.Error()))
-	b.WriteString("\n\n")
-
-	b.WriteString(separator)
-	b.WriteString("\n\n")
-	b.WriteString(footerStyle("enter back to menu • q quit"))
-
-	return m.border(b.String())
+	return m.wrap(b.String())
 }
